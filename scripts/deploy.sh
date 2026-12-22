@@ -2,13 +2,13 @@
 # Deploys infra/main.bicep with infra/parameters/<resource group>.parameters.json, then waits for the
 # new revision to take over. Never reads secret values.
 #
-# Usage: scripts/deploy.sh [--force] [extra az parameters, e.g. enableSnapshotPruning=false]
+# Usage: RESOURCE_GROUP=<name> scripts/deploy.sh [--force] [extra az parameters, e.g. enableSnapshotPruning=false]
 #   --force           deploy even if there is no recent snapshot
-#   RESOURCE_GROUP    resource group and parameter file name (default: mensmachina)
+#   RESOURCE_GROUP    resource group and parameter file name (required)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-RG=${RESOURCE_GROUP:-mensmachina}
+RG=${RESOURCE_GROUP:-}
 PARAMS="$ROOT/infra/parameters/$RG.parameters.json"
 MAX_SNAPSHOT_AGE_MINUTES=15
 
@@ -17,7 +17,10 @@ param() { sed -n "/\"$1\": {/,/}/s/.*\"value\": \"\(.*\)\".*/\1/p" "$PARAMS"; }
 
 FORCE=false
 if [ "${1:-}" = "--force" ]; then FORCE=true; shift; fi
-[ -f "$PARAMS" ] || die "no parameter file at $PARAMS"
+[ -n "$RG" ] || die "set RESOURCE_GROUP, e.g. RESOURCE_GROUP=my-pds $0"
+[ -f "$PARAMS" ] || die "no parameter file at $PARAMS (copy example.parameters.json to create it)"
+# Follow links, so settings can live in another repository.
+PARAMS=$(readlink -f "$PARAMS")
 
 PREFIX=$(param namePrefix)
 HOST=$(param pdsHostname)

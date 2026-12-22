@@ -19,3 +19,7 @@ out/
 # Dependency caches
 node_modules/
 __pycache__/
+
+# Real deployment settings; only the example is tracked
+infra/parameters/*
+!infra/parameters/example.parameters.json
