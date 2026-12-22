@@ -3,30 +3,31 @@
 `infra/main.bicep` with `infra/parameters/mensmachina.parameters.json` describes the PDS running in the
 `mensmachina` resource group. Parameters not listed in that file use the template defaults.
 
-Two identifiers are looked up at deploy time instead of being committed:
-
 ```bash
-ADMIN_ID=$(az ad signed-in-user show --query id -o tsv)
-CERT_ID=$(az containerapp env certificate list -g mensmachina -n pds-cae \
-  --query "[?name=='pds-managed-cert'].id | [0]" -o tsv)
+scripts/deploy.sh
 ```
 
-`ADMIN_ID` must be the account that administers the Key Vault: the template replaces the vault's admin
-access policy with this object ID.
+The script looks up the Key Vault admin and certificate IDs, which are not committed. It refuses to deploy if there is no
+recent snapshot, if the certificate is missing, or if you are not signed in as the Key Vault administrator. It then
+waits until the new revision is serving the pinned version.
+
+## Upgrading the PDS
+
+The version is pinned by `pdsImageTag` in the parameter file.
 
 ```bash
-az deployment group create -g mensmachina -n main \
-  --template-file infra/main.bicep \
-  --parameters @infra/parameters/mensmachina.parameters.json \
-  adminObjectId="$ADMIN_ID" certificateResourceId="$CERT_ID"
+scripts/upgrade-pds.sh            # show the pinned, running and latest versions
+scripts/upgrade-pds.sh latest     # pin the latest release and deploy it
+scripts/upgrade-pds.sh 0.4.7001   # pin a specific version and deploy it
 ```
+
+Commit the parameter file afterwards. Use `--no-deploy` to change only the pin. Downgrades are refused unless you pass
+`--allow-downgrade`, because a newer version may already have migrated the databases.
 
 ## Before deploying
 
 - **Every deployment replaces the container.** `/pds` is an `EmptyDir` volume, so the new revision restores
-  the latest blob snapshot. Writes since that snapshot (taken about every 5 minutes) can be lost. Check that
-  recent snapshots exist first.
-- **`pdsImageTag` is `latest`,** matching the live stack, so a deployment can also upgrade the PDS.
+  the latest blob snapshot. Writes since that snapshot (taken about every 5 minutes) can be lost.
 - **`PDS-SMTP-URL` is reset to a placeholder** by every deployment. Rerun `scripts/acs-smtp-setup.sh`
   afterwards if email is in use.
 - The JWT secret, admin password and PLC rotation key are only referenced by name. The template never

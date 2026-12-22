@@ -12,7 +12,7 @@
       "value": "pds.mensmachina.com"
     },
     "pdsImageTag": {
-      "value": "latest"
+      "value": "0.4.7001"
     },
     "enableCustomDomain": {
       "value": true
