@@ -62,7 +62,7 @@ az deployment group create \
 
 > **Email Prerequisite**: When `enableCommunicationServices=true`, run `scripts/acs-smtp-setup.sh` after the domain reports `Verified` to create the Microsoft Entra application and populate the SMTP secrets.
 
-> **SMTP Placeholder**: The template seeds a temporary `PDS-SMTP-URL` value so the Container App can start. Always rerun `scripts/acs-smtp-setup.sh` after each deployment to refresh the real SMTP credentials in Key Vault.
+> **SMTP Placeholder**: The template seeds a temporary `PDS-SMTP-URL` value so the Container App can start. After running `scripts/acs-smtp-setup.sh`, set `seedSmtpPlaceholder=false` for later deployments so they keep the real credentials.
 
 > **SMTP Secret Name**: The template defaults to the `PDS-SMTP-URL` secret in Key Vault. Only pass `smtpSecretName` if you need to override that name.
 

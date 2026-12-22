@@ -40,8 +40,8 @@ Save the changed parameter file afterwards. Use `--no-deploy` to change only the
 
 - **Every deployment replaces the container.** `/pds` is an `EmptyDir` volume, so the new revision restores
   the latest blob snapshot. Writes since that snapshot (taken about every 5 minutes) can be lost.
-- **`PDS-SMTP-URL` is reset to a placeholder** by every deployment. Rerun `scripts/acs-smtp-setup.sh`
-  afterwards if email is in use.
+- **Set `seedSmtpPlaceholder` to `false` once email is set up.** Otherwise every deployment replaces the
+  credentials that `scripts/acs-smtp-setup.sh` stored in `PDS-SMTP-URL` with a placeholder.
 - The JWT secret, admin password and PLC rotation key are only referenced by name. The template never
   writes them.
 

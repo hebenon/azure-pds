@@ -22,7 +22,8 @@ Options:
 This script creates or reuses a Microsoft Entra application for Azure Communication
 Services SMTP authentication, links it to the Communication Service, provisions an SMTP
 username, and stores the resulting SMTP connection string plus email-from address in Key Vault.
-Re-run the script any time you redeploy the infrastructure template so the SMTP secret is refreshed.
+Secret values are never printed. Deploy with seedSmtpPlaceholder=false afterwards, or the template
+overwrites the SMTP secret. Re-run the script to replace the client secret before it expires.
 EOF
 }
 
@@ -115,41 +116,28 @@ if ! command -v az >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! az extension show --name communication >/dev/null 2>&1; then
-  echo "Installing Azure Communication Services CLI extension..."
-  az extension add --name communication >/dev/null
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "python3 is required." >&2
+  exit 1
 fi
 
 if [[ -z "$TENANT_ID" ]]; then
   TENANT_ID=$(az account show --query tenantId -o tsv)
 fi
 
-COMM_ID=$(az communication show -g "$RG" -n "$COMM_NAME" --query id -o tsv)
-EMAIL_SERVICE_ID=$(az communication email show -g "$RG" -n "$EMAIL_SERVICE" --query id -o tsv 2>/dev/null || true)
-if [[ -z "$COMM_ID" ]]; then
-  echo "Unable to resolve Communication Service $COMM_NAME in $RG" >&2
-  exit 1
-fi
+# Plain REST calls, so the "communication" CLI extension is not needed.
+ARM="https://management.azure.com"
+COMM_ID="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG/providers/Microsoft.Communication/communicationServices/$COMM_NAME"
+EMAIL_SERVICE_ID="${COMM_ID%/communicationServices/*}/emailServices/$EMAIL_SERVICE"
+az rest --method get --url "$ARM$COMM_ID?api-version=2023-04-01" --output none
+az keyvault show --name "$KEY_VAULT" --output none
 
-if [[ -z "$EMAIL_SERVICE_ID" ]]; then
-  echo "Unable to resolve Email Service $EMAIL_SERVICE in $RG" >&2
-  exit 1
-fi
-
-lookup_domain_status() {
-  az communication email domain show \
-    --resource-group "$RG" \
-    --email-service-name "$EMAIL_SERVICE" \
-    --name "$1" \
-    --query properties.domainStatus -o tsv 2>/dev/null || true
+domain_property() {
+  az rest --method get --url "$ARM$EMAIL_SERVICE_ID/domains/$1?api-version=2023-04-01" --query "$2" -o tsv
 }
 
-resolve_mail_domain() {
-  az communication email domain show \
-    --resource-group "$RG" \
-    --email-service-name "$EMAIL_SERVICE" \
-    --name "$1" \
-    --query properties.mailFromSenderDomain -o tsv
+lookup_domain_status() {
+  domain_property "$1" properties.verificationStates.Domain.status 2>/dev/null || true
 }
 
 if [[ -z "$CUSTOM_DOMAIN" ]]; then
@@ -167,7 +155,7 @@ if [[ -z "$CUSTOM_DOMAIN" ]]; then
     fi
     sleep "$POLL_SECONDS"
   done
-  MAIL_DOMAIN=$(resolve_mail_domain "$DOMAIN_RESOURCE_NAME")
+  MAIL_DOMAIN=$(domain_property "$DOMAIN_RESOURCE_NAME" properties.mailFromSenderDomain)
 else
   DOMAIN_RESOURCE_NAME="$CUSTOM_DOMAIN"
   MAIL_DOMAIN="$CUSTOM_DOMAIN"
@@ -179,7 +167,7 @@ if [[ -z "$MAIL_DOMAIN" ]]; then
 fi
 
 if [[ -z "$EMAIL_FROM_ADDRESS" ]]; then
-  EMAIL_FROM_ADDRESS="donotreply@${MAIL_DOMAIN}"
+  EMAIL_FROM_ADDRESS="DoNotReply@${MAIL_DOMAIN}"
 fi
 
 if [[ -z "$SMTP_USERNAME" ]]; then
@@ -203,56 +191,43 @@ if ! az ad sp show --id "$APP_ID" >/dev/null 2>&1; then
   az ad sp create --id "$APP_ID" >/dev/null
 fi
 
-echo "Creating fresh client secret..."
-CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --display-name smtp --years 2 --query password -o tsv)
+SP_OBJECT_ID=$(az ad sp show --id "$APP_ID" --query id -o tsv)
 
 echo "Ensuring role assignment (Communication and Email Service Owner)..."
 az role assignment create \
   --role "Communication and Email Service Owner" \
-  --assignee "$APP_ID" \
+  --assignee-object-id "$SP_OBJECT_ID" \
+  --assignee-principal-type ServicePrincipal \
   --scope "$COMM_ID" \
-  >/dev/null 2>&1 || true
+  --output none
 
-if az communication smtp-username show \
-    --resource-group "$RG" \
-    --comm-service-name "$COMM_NAME" \
-    --smtp-username "$SMTP_RESOURCE_NAME" >/dev/null 2>&1; then
-  echo "Updating existing SMTP username resource $SMTP_RESOURCE_NAME..."
-  az communication smtp-username update \
-    --resource-group "$RG" \
-    --comm-service-name "$COMM_NAME" \
-    --smtp-username "$SMTP_RESOURCE_NAME" \
-    --username "$SMTP_USERNAME" \
-    --entra-application-id "$APP_ID" \
-    --tenant-id "$TENANT_ID" \
-    >/dev/null
-else
-  echo "Creating SMTP username resource $SMTP_RESOURCE_NAME..."
-  az communication smtp-username create \
-    --resource-group "$RG" \
-    --comm-service-name "$COMM_NAME" \
-    --smtp-username "$SMTP_RESOURCE_NAME" \
-    --username "$SMTP_USERNAME" \
-    --entra-application-id "$APP_ID" \
-    --tenant-id "$TENANT_ID" \
-    >/dev/null
-fi
+echo "Setting SMTP username resource $SMTP_RESOURCE_NAME..."
+az rest --method put \
+  --url "$ARM$COMM_ID/smtpUsernames/$SMTP_RESOURCE_NAME?api-version=2025-09-01" \
+  --body "{\"properties\":{\"username\":\"$SMTP_USERNAME\",\"entraApplicationId\":\"$APP_ID\",\"tenantId\":\"$TENANT_ID\"}}" \
+  --output none
 
+# Values go through stdin, so secrets never appear in the process list.
 url_encode() {
-  python3 - <<PY
-import sys
-from urllib.parse import quote
-print(quote(sys.argv[1], safe=''))
-PY
+  python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.stdin.read(), safe=""), end="")'
+}
+store_secret() {
+  az keyvault secret set --vault-name "$KEY_VAULT" --name "$1" --file /dev/stdin --encoding utf-8 --output none
 }
 
-ENCODED_USERNAME=$(url_encode "$SMTP_USERNAME")
-ENCODED_SECRET=$(url_encode "$CLIENT_SECRET")
-SMTP_CONNECTION="smtps://${ENCODED_USERNAME}:${ENCODED_SECRET}@smtp.azurecomm.net:587"
+# Everything that can fail for other reasons is done: this replaces any earlier client secret.
+echo "Creating fresh client secret..."
+CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --display-name smtp --years 2 --query password -o tsv --only-show-errors)
+[[ -n "$CLIENT_SECRET" ]] || { echo "No client secret was returned." >&2; exit 1; }
 
 echo "Updating Key Vault secrets..."
-az keyvault secret set --vault-name "$KEY_VAULT" --name "$SMTP_SECRET_NAME" --value "$SMTP_CONNECTION" >/dev/null
-az keyvault secret set --vault-name "$KEY_VAULT" --name "$EMAIL_SECRET_NAME" --value "$EMAIL_FROM_ADDRESS" >/dev/null
+# Port 587 uses STARTTLS, which is smtp:// (smtps:// means TLS from the first byte).
+# requireTLS stops the client from ever sending the password unencrypted.
+printf 'smtp://%s:%s@smtp.azurecomm.net:587?requireTLS=true' \
+  "$(printf '%s' "$SMTP_USERNAME" | url_encode)" "$(printf '%s' "$CLIENT_SECRET" | url_encode)" |
+  store_secret "$SMTP_SECRET_NAME"
+unset CLIENT_SECRET
+printf '%s' "$EMAIL_FROM_ADDRESS" | store_secret "$EMAIL_SECRET_NAME"
 
 echo
 echo "Azure Communication Services SMTP setup complete."
@@ -267,3 +242,6 @@ echo "  SMTP username         : $SMTP_USERNAME"
 echo "  Email from address    : $EMAIL_FROM_ADDRESS"
 echo "  SMTP secret stored in : $KEY_VAULT/$SMTP_SECRET_NAME"
 echo "  From address secret   : $KEY_VAULT/$EMAIL_SECRET_NAME"
+echo
+echo "The client secret expires in two years ($(date -u -d '+2 years' +%F 2>/dev/null || date -u -v+2y +%F))."
+echo "Next: set seedSmtpPlaceholder to false in your parameter file, then redeploy so the PDS picks up the credentials."
