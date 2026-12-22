@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": {
+      "value": "pds"
+    },
+    "location": {
+      "value": "australiasoutheast"
+    },
+    "pdsHostname": {
+      "value": "pds.mensmachina.com"
+    },
+    "pdsImageTag": {
+      "value": "latest"
+    },
+    "enableCustomDomain": {
+      "value": true
+    },
+    "dnsZoneName": {
+      "value": "mensmachina.com"
+    },
+    "dnsRecordName": {
+      "value": "pds"
+    },
+    "pdsJwtSecretName": {
+      "value": "PDS-JWT-SECRET"
+    },
+    "pdsAdminPasswordSecretName": {
+      "value": "PDS-ADMIN-PASSWORD"
+    },
+    "pdsPlcRotationKeySecretName": {
+      "value": "PDS-PLC-KEY"
+    },
+    "storageAccessTier": {
+      "value": "Cold"
+    },
+    "enableSnapshotPruning": {
+      "value": true
+    },
+    "backupRetentionCount": {
+      "value": 576
+    },
+    "backupDailyRetentionCount": {
+      "value": 90
+    }
+  }
+}

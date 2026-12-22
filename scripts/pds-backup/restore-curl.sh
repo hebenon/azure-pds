@@ -67,7 +67,7 @@ list_blobs() {
   if [ -n "$marker" ]; then
     # Insert marker alphabetically: comp, marker, prefix, restype
     query_params="comp:list\nmarker:$marker\nprefix:$SNAP_PREFIX\nrestype:container"
-    url_params="$url_params&marker=$marker"
+    url_params="$url_params&marker=$(echo -n "$marker" | sed 's/%/%25/g; s/+/%2B/g; s/&/%26/g; s/=/%3D/g; s/ /%20/g')"
   fi
 
   local auth_output=$(sign_request "GET" "/$SNAPSHOT_CONTAINER" "$query_params" "")
@@ -86,8 +86,8 @@ list_blobs() {
     "$list_url")
 
   if [ "$http_code" != "200" ]; then
-    echo "[restore] ERROR: Failed to list blobs. HTTP Status: $http_code"
-    cat "$response_body_file"
+    echo "[restore] ERROR: Failed to list blobs. HTTP Status: $http_code" >&2
+    cat "$response_body_file" >&2
     rm -f "$response_body_file"
     return 1
   fi
