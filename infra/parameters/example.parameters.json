@@ -6,10 +6,10 @@
       "value": "pds"
     },
     "location": {
-      "value": "australiasoutheast"
+      "value": "eastus"
     },
     "pdsHostname": {
-      "value": "pds.mensmachina.com"
+      "value": "pds.example.com"
     },
     "pdsImageTag": {
       "value": "0.4.7001"
@@ -18,7 +18,7 @@
       "value": true
     },
     "dnsZoneName": {
-      "value": "mensmachina.com"
+      "value": "example.com"
     },
     "dnsRecordName": {
       "value": "pds"
@@ -32,11 +32,8 @@
     "pdsPlcRotationKeySecretName": {
       "value": "PDS-PLC-KEY"
     },
-    "storageAccessTier": {
-      "value": "Cold"
-    },
     "enableSnapshotPruning": {
-      "value": true
+      "value": false
     },
     "backupRetentionCount": {
       "value": 576

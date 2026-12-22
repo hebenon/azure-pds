@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows or changes the pinned PDS version.
 #
-# Usage:
+# Usage (set RESOURCE_GROUP to the resource group and parameter file name):
 #   scripts/upgrade-pds.sh                      show the pinned, running and latest versions
 #   scripts/upgrade-pds.sh latest               pin the latest release and deploy it
 #   scripts/upgrade-pds.sh 0.4.7001             pin a specific version and deploy it
@@ -9,11 +9,10 @@
 #   --no-deploy         only change the parameter file
 #   --yes               do not ask before deploying
 #   --allow-downgrade   permit an older version (its database migrations may not be reversible)
-#   RESOURCE_GROUP      resource group and parameter file name (default: mensmachina)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-RG=${RESOURCE_GROUP:-mensmachina}
+RG=${RESOURCE_GROUP:-}
 PARAMS="$ROOT/infra/parameters/$RG.parameters.json"
 IMAGE=bluesky-social/pds
 VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
@@ -48,7 +47,10 @@ for arg in "$@"; do
     *) [ -z "$TARGET" ] || die "give one version only"; TARGET=$arg ;;
   esac
 done
-[ -f "$PARAMS" ] || die "no parameter file at $PARAMS"
+[ -n "$RG" ] || die "set RESOURCE_GROUP, e.g. RESOURCE_GROUP=my-pds $0"
+[ -f "$PARAMS" ] || die "no parameter file at $PARAMS (copy example.parameters.json to create it)"
+# Follow links, so settings can live in another repository.
+PARAMS=$(readlink -f "$PARAMS")
 
 PINNED=$(param pdsImageTag)
 RUNNING=$(curl -fsS -m 10 "https://$(param pdsHostname)/xrpc/_health" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
@@ -85,9 +87,9 @@ if [ "$TARGET" != "$PINNED" ]; then
   sed -i.bak "/\"pdsImageTag\": {/,/}/s/\"value\": \".*\"/\"value\": \"$TARGET\"/" "$PARAMS"
   rm -f "$PARAMS.bak"
   [ "$(param pdsImageTag)" = "$TARGET" ] || die "could not update $PARAMS"
-  echo "Pinned $TARGET in ${PARAMS#"$ROOT"/}"
+  echo "Pinned $TARGET in $PARAMS"
 fi
 if $DEPLOY; then
   "$ROOT/scripts/deploy.sh"
 fi
-echo "Commit ${PARAMS#"$ROOT"/} so the repo matches what is deployed."
+echo "Save the change to $PARAMS in version control so it matches what is deployed."
