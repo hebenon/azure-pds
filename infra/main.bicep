@@ -105,6 +105,28 @@ param snapshotPrefix string = 'snapshots'
 @minValue(10)
 param backupRetentionCount int = 200
 
+@description('Also keep the last snapshot of each UTC day, for this many of the most recent days. Set to 0 to keep only backupRetentionCount.')
+@minValue(0)
+param backupDailyRetentionCount int = 0
+
+@description('Delete snapshots beyond the retention settings. When false, the backup loop only logs what it would delete.')
+param enableSnapshotPruning bool = true
+
+@description('Access tier set on each new snapshot. Cool bills a 30-day minimum per archive, so use Hot when snapshots are pruned sooner.')
+@allowed([
+  'Hot'
+  'Cool'
+])
+param snapshotBlobTier string = 'Hot'
+
+@description('Default access tier for the storage account holding snapshot archives.')
+@allowed([
+  'Hot'
+  'Cool'
+  'Cold'
+])
+param storageAccessTier string = 'Hot'
+
 @description('URL for the PLC directory service.')
 param pdsDidPlcUrl string = 'https://plc.directory'
 
@@ -122,6 +144,9 @@ param pdsReportServiceDid string = 'did:plc:ar7c4by46qjdydhdevvrndac'
 
 @description('Crawlers to whitelist for indexing (comma-separated URLs).')
 param pdsCrawlers string = 'https://bsky.network'
+
+@description('Timestamp used to force a new revision on deployment.')
+param configTimestamp string = utcNow()
 
 var tenantId = subscription().tenantId
 var pdsImage = 'ghcr.io/bluesky-social/pds:${pdsImageTag}'
@@ -200,7 +225,7 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2023-05-01' = {
   }
 }
 
-resource storageAccount 'Microsoft.Storage/storageAccounts@2022-09-01' = {
+resource storageAccount 'Microsoft.Storage/storageAccounts@2024-01-01' = {
   name: storageAccountName
   location: location
   sku: {
@@ -208,7 +233,7 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2022-09-01' = {
   }
   kind: 'StorageV2'
   properties: {
-    accessTier: 'Hot'
+    accessTier: storageAccessTier
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
     allowBlobPublicAccess: false
@@ -271,7 +296,7 @@ resource containerApp 'Microsoft.App/containerApps@2023-05-01' = {
         external: true
         targetPort: 2583
         allowInsecure: enableHttp
-        transport: 'auto'
+        transport: 'http'
         traffic: [
           {
             latestRevision: true
@@ -448,8 +473,32 @@ resource containerApp 'Microsoft.App/containerApps@2023-05-01' = {
               value: string(backupRetentionCount)
             }
             {
+              name: 'DAILY_RETAIN_COUNT'
+              value: string(backupDailyRetentionCount)
+            }
+            {
+              name: 'PRUNE_ENABLED'
+              value: enableSnapshotPruning ? 'true' : 'false'
+            }
+            {
+              name: 'SNAPSHOT_BLOB_TIER'
+              value: snapshotBlobTier
+            }
+            {
               name: 'INTERVAL_SECONDS'
               value: '300'
+            }
+            {
+              name: 'REVISION_DATE'
+              value: configTimestamp
+            }
+            {
+              name: 'LOG_ENABLED'
+              value: 'true'
+            }
+            {
+              name: 'LOG_LEVEL'
+              value: 'info'
             }
           ], includeSmtpSecret ? [
             {
