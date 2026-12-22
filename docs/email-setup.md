@@ -171,7 +171,7 @@ Run `scripts/acs-smtp-setup.sh` after each deployment to ensure:
 
 SMTP credentials are securely stored in Key Vault:
 - **Secret Name**: `PDS-SMTP-URL` (configurable via `smtpSecretName` parameter)
-- **Format**: `smtps://appid:secret@smtp.azurecomm.net:587`
+- **Format**: `smtp://username:secret@smtp.azurecomm.net:587?requireTLS=true`
 - **Access**: Container App has read-only access via system-assigned managed identity
 
 ## Testing Email Configuration

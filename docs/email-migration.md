@@ -137,7 +137,7 @@ See [docs/email-setup.md](email-setup.md) for detailed DNS configuration.
      --name PDS-SMTP-URL \
      --query value --output tsv
    ```
-   Should show format: `smtps://app-id:secret@smtp.azurecomm.net:587`
+   Should show format: `smtp://username:secret@smtp.azurecomm.net:587?requireTLS=true`
 
 3. **Test Container App Health**:
    ```bash

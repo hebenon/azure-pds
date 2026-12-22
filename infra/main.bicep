@@ -57,6 +57,9 @@ param pdsPlcRotationKeySecretName string
 @maxLength(127)
 param smtpSecretName string = 'PDS-SMTP-URL'
 
+@description('Write a placeholder SMTP secret so a new stack can start. Set to false once scripts/acs-smtp-setup.sh has stored real credentials; otherwise every deployment overwrites them.')
+param seedSmtpPlaceholder bool = true
+
 @description('Name of the Key Vault secret containing the computed email from address.')
 @minLength(1)
 @maxLength(127)
@@ -189,8 +192,8 @@ var backupRestoreScriptContent = loadTextContent('../scripts/pds-backup/restore-
 var backupJobScriptContent = loadTextContent('../scripts/pds-backup/backup-curl.sh')
 var restoreScriptB64 = base64(backupRestoreScriptContent)
 var backupJobScriptB64 = base64(backupJobScriptContent)
-var computedEmailFromAddress = hasEmailFromOverride ? emailFromAddress : enableCommunicationServices && emailCustomDomain != '' ? 'donotreply@${emailCustomDomain}' : enableCommunicationServices ? 'donotreply@placeholder.azurecomm.net' : 'donotreply@example.com'
-var smtpPlaceholderValue = 'smtps://pending-update@smtp.azurecomm.net:587'
+var computedEmailFromAddress = hasEmailFromOverride ? emailFromAddress : enableCommunicationServices && emailCustomDomain != '' ? 'DoNotReply@${emailCustomDomain}' : enableCommunicationServices ? 'DoNotReply@${emailDomain!.properties.mailFromSenderDomain}' : 'donotreply@example.com'
+var smtpPlaceholderValue = 'smtp://pending-update@smtp.azurecomm.net:587'
 
 resource containerAppIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2018-11-30' = {
   name: containerAppIdentityName
@@ -634,7 +637,7 @@ resource emailFromAddressSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' =
   }
 }
 
-resource smtpSecretSeed 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enableCommunicationServices) {
+resource smtpSecretSeed 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enableCommunicationServices && seedSmtpPlaceholder) {
   name: smtpSecretName
   parent: keyVault
   properties: {
